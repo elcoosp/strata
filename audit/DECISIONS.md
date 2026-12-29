@@ -2307,3 +2307,19 @@ Recorded outcomes for RFC-STRATA-002 decision gates. Append-only.
   rename single-pass, and the pin check accepts `4.3.x`.
 - **Follow-up:** the prebuilt LynxExplorer must also be 4.3.0 to keep the
   Explorer / pods / Maven minor aligned (README).
+
+## [D-106] M6 `strata dev` orchestration + latest deps — RECORDED (M6)
+
+- **Decision:** `strata dev` (M6) now plans and runs both dev servers — Lynx
+  (`pnpm --filter @strata/playground dev`) and the Nitro host
+  (`pnpm --filter @strata/nitro-host start`). `--engine both|lynx|nitro`
+  selects sides and `--dry-run` prints the plan. Planning fails when the
+  target `package.json` or its `dev`/`start` script is missing, so the gate
+  cannot silently do nothing.
+- **Tests:** +3 unit tests in `crates/strata-cli` (plan shape and engine
+  selection, missing-package/missing-script failures, dry-run output);
+  `cargo test -p strata-cli` passes 5/5.
+- **Dependency bump in the same wave:** glob 15.0.19, oxfmt 0.85.0, plist
+  1.11.1 (sha2 held at 0.11.3).
+- **Gates:** pnpm build, typecheck 77/77, vitest 1659/1659, check:codegen
+  75, oxlint/oxfmt, cargo fmt/clippy/test all green.

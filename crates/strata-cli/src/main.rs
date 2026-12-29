@@ -7,6 +7,7 @@
 //! strata routes   [--root <dir>] [--app <dir>] [--out <dir>] [--check]
 //! strata doctor   [--root <dir>]
 //! strata go       [--root <dir>] [--config <path>] [--out <dir>] [--check]
+//! strata dev      [--root <dir>] [--engine both|lynx|nitro] [--dry-run]
 //! ```
 //!
 //! `generate` writes (or with `--check`, verifies) the golden fixtures
@@ -14,7 +15,8 @@
 //! `strata-codegen generate --all`.
 
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Child, Command, ExitCode};
+use std::time::Duration;
 
 #[derive(Default)]
 struct Options {
@@ -23,8 +25,10 @@ struct Options {
     out: Option<PathBuf>,
     app: Option<PathBuf>,
     module: Option<String>,
+    engine: Option<String>,
     check: bool,
     force: bool,
+    dry_run: bool,
 }
 
 fn main() -> ExitCode {
@@ -54,6 +58,7 @@ fn main() -> ExitCode {
         "routes" => cmd_routes(&root, &options),
         "doctor" => cmd_doctor(&root),
         "go" => cmd_go(&root, &options),
+        "dev" => cmd_dev(&root, &options),
         other => {
             eprintln!("strata: unknown command `{other}`");
             usage();
@@ -80,7 +85,8 @@ fn usage() {
          strata prebuild [--root <dir>] [--config <path>] [--out <dir>] [--check]\n  \
          strata routes   [--root <dir>] [--app <dir>] [--out <dir>] [--check]\n  \
          strata doctor   [--root <dir>]\n  \
-         strata go       [--root <dir>] [--config <path>] [--out <dir>] [--check]"
+         strata go       [--root <dir>] [--config <path>] [--out <dir>] [--check]\n  \
+         strata dev      [--root <dir>] [--engine both|lynx|nitro] [--dry-run]"
     );
 }
 
@@ -89,7 +95,7 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
-            "--root" | "--config" | "--out" | "--app" | "--module" => {
+            "--root" | "--config" | "--out" | "--app" | "--module" | "--engine" => {
                 let flag = args[index].clone();
                 index += 1;
                 let value = args
@@ -102,11 +108,13 @@ fn parse_options(args: &[String]) -> Result<Options, String> {
                     "--out" => options.out = Some(PathBuf::from(value)),
                     "--app" => options.app = Some(PathBuf::from(value)),
                     "--module" => options.module = Some(value),
+                    "--engine" => options.engine = Some(value),
                     _ => unreachable!("flag matched above"),
                 }
             }
             "--check" => options.check = true,
             "--force" => options.force = true,
+            "--dry-run" => options.dry_run = true,
             "-h" | "--help" | "help" => return Err("help".to_string()),
             other => return Err(format!("unknown argument `{other}`")),
         }
@@ -1118,6 +1126,168 @@ fn cmd_go(root: &Path, options: &Options) -> Result<String, String> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DevServer {
+    name: String,
+    program: String,
+    args: Vec<String>,
+    cwd: PathBuf,
+}
+
+/// Verify a package's dev script exists before planning to spawn it, so
+/// `strata dev --dry-run` fails loudly when the plan would do nothing.
+fn dev_script_exists(root: &Path, relative_package: &str, script: &str) -> Result<(), String> {
+    let path = root.join(relative_package);
+    let text = std::fs::read_to_string(&path)
+        .map_err(|error| format!("strata dev: cannot read {}: {error}", path.display()))?;
+    let json: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|error| format!("strata dev: invalid JSON in {}: {error}", path.display()))?;
+    let package = json
+        .get("name")
+        .and_then(|value| value.as_str())
+        .unwrap_or(relative_package);
+    let body = json
+        .get("scripts")
+        .and_then(|scripts| scripts.get(script))
+        .and_then(|value| value.as_str())
+        .unwrap_or_default()
+        .trim();
+    if body.is_empty() {
+        return Err(format!(
+            "strata dev: {package} has no `{script}` script in {}",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Both dev servers from M6: the Lynx playground (rspeedy) and the Nitro
+/// host (react-native start). Engine selection is explicit so CI and
+/// developers can run either side or both.
+fn dev_plan(root: &Path, engine: &str) -> Result<Vec<DevServer>, String> {
+    let want_lynx = matches!(engine, "both" | "lynx");
+    let want_nitro = matches!(engine, "both" | "nitro");
+    if !want_lynx && !want_nitro {
+        return Err(format!(
+            "strata dev: unknown engine `{engine}` (expected both, lynx, nitro)"
+        ));
+    }
+    let mut servers = Vec::new();
+    if want_lynx {
+        dev_script_exists(root, "packages/playground/package.json", "dev")?;
+        servers.push(DevServer {
+            name: "lynx".to_string(),
+            program: "pnpm".to_string(),
+            args: vec![
+                "--filter".to_string(),
+                "@strata/playground".to_string(),
+                "dev".to_string(),
+            ],
+            cwd: root.to_path_buf(),
+        });
+    }
+    if want_nitro {
+        dev_script_exists(root, "apps/nitro-host/package.json", "start")?;
+        servers.push(DevServer {
+            name: "nitro".to_string(),
+            program: "pnpm".to_string(),
+            args: vec![
+                "--filter".to_string(),
+                "@strata/nitro-host".to_string(),
+                "start".to_string(),
+            ],
+            cwd: root.to_path_buf(),
+        });
+    }
+    Ok(servers)
+}
+
+fn dev_command_line(server: &DevServer) -> String {
+    let mut line = server.program.clone();
+    for arg in &server.args {
+        line.push(' ');
+        line.push_str(arg);
+    }
+    line
+}
+
+fn render_dev_plan(servers: &[DevServer]) -> String {
+    let mut out = String::from("strata dev: dry run");
+    for server in servers {
+        out.push_str(&format!(
+            "\n  {}: {}",
+            server.name,
+            dev_command_line(server)
+        ));
+    }
+    out
+}
+
+fn run_dev_plan(servers: &[DevServer]) -> Result<String, String> {
+    let mut children: Vec<(String, Child)> = Vec::new();
+    for server in servers {
+        match Command::new(&server.program)
+            .args(&server.args)
+            .current_dir(&server.cwd)
+            .spawn()
+        {
+            Ok(child) => children.push((server.name.clone(), child)),
+            Err(error) => {
+                for (_, child) in &mut children {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                return Err(format!(
+                    "strata dev: failed to start {}: {error}",
+                    server.name
+                ));
+            }
+        }
+    }
+    let names = servers
+        .iter()
+        .map(|server| server.name.as_str())
+        .collect::<Vec<_>>()
+        .join(" + ");
+    println!("strata dev: started {names}");
+    loop {
+        let mut finished = None;
+        for (index, (_, child)) in children.iter_mut().enumerate() {
+            if let Some(status) = child
+                .try_wait()
+                .map_err(|error| format!("strata dev: {error}"))?
+            {
+                finished = Some((index, status));
+                break;
+            }
+        }
+        if let Some((index, status)) = finished {
+            let name = children[index].0.clone();
+            for (other, child) in &mut children {
+                if *other != name {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
+            return if status.success() {
+                Ok(format!("strata dev: {name} exited"))
+            } else {
+                Err(format!("strata dev: {name} exited with {status}"))
+            };
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+fn cmd_dev(root: &Path, options: &Options) -> Result<String, String> {
+    let engine = options.engine.as_deref().unwrap_or("both");
+    let plan = dev_plan(root, engine)?;
+    if options.dry_run {
+        return Ok(render_dev_plan(&plan));
+    }
+    run_dev_plan(&plan)
+}
+
 fn cmd_doctor(root: &Path) -> Result<String, String> {
     let mut checks = pin_checks(root);
     let options = Options::default();
@@ -1311,6 +1481,92 @@ mod tests {
         let plist = &planned[1].1;
         assert!(plist.contains("CFBundleName"));
         assert!(plist.contains("NSCameraUsageDescription"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn dev_fixture(
+        tag: &str,
+        playground_script: Option<&str>,
+        nitro_script: Option<&str>,
+    ) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("strata-cli-dev-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        if let Some(script) = playground_script {
+            write(
+                &root,
+                "packages/playground/package.json",
+                &format!(r#"{{"name": "@strata/playground", "scripts": {{"dev": "{script}"}}}}"#),
+            );
+        }
+        if let Some(script) = nitro_script {
+            write(
+                &root,
+                "apps/nitro-host/package.json",
+                &format!(r#"{{"name": "@strata/nitro-host", "scripts": {{"start": "{script}"}}}}"#),
+            );
+        }
+        root
+    }
+
+    #[test]
+    fn dev_plan_builds_both_servers_and_honors_engine() {
+        let root = dev_fixture("plan", Some("rspeedy dev"), Some("react-native start"));
+        let both = dev_plan(&root, "both").unwrap();
+        assert_eq!(both.len(), 2);
+        assert_eq!(both[0].name, "lynx");
+        assert_eq!(both[0].args, vec!["--filter", "@strata/playground", "dev"]);
+        assert_eq!(both[1].name, "nitro");
+        assert_eq!(
+            both[1].args,
+            vec!["--filter", "@strata/nitro-host", "start"]
+        );
+        assert_eq!(both[0].program, "pnpm");
+
+        let lynx = dev_plan(&root, "lynx").unwrap();
+        assert_eq!(lynx.len(), 1);
+        assert_eq!(lynx[0].name, "lynx");
+        let nitro = dev_plan(&root, "nitro").unwrap();
+        assert_eq!(nitro.len(), 1);
+        assert_eq!(nitro[0].name, "nitro");
+        assert!(dev_plan(&root, "none").is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn dev_plan_fails_when_script_is_missing() {
+        let root = dev_fixture("missing", None, Some("react-native start"));
+        let error = dev_plan(&root, "both").unwrap_err();
+        assert!(
+            error.contains("packages/playground/package.json"),
+            "unexpected: {error}"
+        );
+        assert!(dev_plan(&root, "nitro").is_ok());
+
+        let root = dev_fixture("empty-script", Some(""), Some("react-native start"));
+        let error = dev_plan(&root, "both").unwrap_err();
+        assert!(error.contains("@strata/playground"), "unexpected: {error}");
+
+        let root = dev_fixture("missing-nitro", Some("rspeedy dev"), None);
+        let error = dev_plan(&root, "both").unwrap_err();
+        assert!(
+            error.contains("apps/nitro-host/package.json"),
+            "unexpected: {error}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn dev_dry_run_prints_both_commands() {
+        let root = dev_fixture("dry", Some("rspeedy dev"), Some("react-native start"));
+        let options = Options {
+            engine: Some("both".to_string()),
+            dry_run: true,
+            ..Options::default()
+        };
+        let output = cmd_dev(&root, &options).unwrap();
+        assert!(output.contains("lynx: pnpm --filter @strata/playground dev"));
+        assert!(output.contains("nitro: pnpm --filter @strata/nitro-host start"));
         let _ = std::fs::remove_dir_all(&root);
     }
 }
