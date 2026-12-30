@@ -1,7 +1,7 @@
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.compose.compiler)
-    id("com.google.devtools.ksp") version "2.3.14"
+    id("com.google.devtools.ksp") version "2.3.16"
     kotlin("plugin.serialization") version "2.5.0"
 
     `maven-publish`
