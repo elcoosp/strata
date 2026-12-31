@@ -59,6 +59,13 @@ minimumReleaseAgeExclude:
   - '@rspack/binding-win32-x64-msvc@2.4.0'
   - '@rspack/binding@2.4.0'
   - '@rspack/core@2.4.0'
+  - '@turbo/darwin-64@2.11.19'
+  - '@turbo/darwin-arm64@2.11.19'
+  - '@turbo/linux-64@2.11.19'
+  - '@turbo/linux-arm64@2.11.19'
+  - '@turbo/windows-64@2.11.19'
+  - '@turbo/windows-arm64@2.11.19'
+  - turbo@2.11.19
 
 onlyBuiltDependencies:
   - '@parcel/watcher'

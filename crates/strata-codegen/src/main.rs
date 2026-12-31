@@ -275,13 +275,13 @@ fn doctor(args: Vec<String>) -> ExitCode {
                             .map(ToOwned::to_owned)
                     }) {
                     Some(package_manager) => {
-                        if let Some(pnpm) = pnpm {
-                            if !package_manager.starts_with(&format!("pnpm@{pnpm}")) {
-                                issues.push(format!(
-                                    "packageManager `{package_manager}` does not match \
-                                     audit/PINS.json pnpm `{pnpm}`"
-                                ));
-                            }
+                        if let Some(pnpm) = pnpm
+                            && !package_manager.starts_with(&format!("pnpm@{pnpm}"))
+                        {
+                            issues.push(format!(
+                                "packageManager `{package_manager}` does not match \
+                                 audit/PINS.json pnpm `{pnpm}`"
+                            ));
                         }
                     }
                     None => issues.push("package.json has no `packageManager`".to_string()),

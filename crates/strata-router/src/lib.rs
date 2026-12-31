@@ -200,10 +200,11 @@ pub fn build_manifest(app_dir: &Path) -> Result<Manifest, Error> {
                 segments.push(segment);
             }
         }
-        if !is_layout && stem != "index" {
-            if let Some(segment) = parse_segment(&stem)? {
-                segments.push(segment);
-            }
+        if !is_layout
+            && stem != "index"
+            && let Some(segment) = parse_segment(&stem)?
+        {
+            segments.push(segment);
         }
 
         let mut params = Vec::new();

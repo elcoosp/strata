@@ -295,10 +295,10 @@ impl RecorderSession {
             return Err(self.invalid("stop"));
         }
         let now_s = sanitize(now_s);
-        if self.state == State::Recording {
-            if let Some(segment) = self.segments.last_mut() {
-                segment.1 = Some(now_s);
-            }
+        if self.state == State::Recording
+            && let Some(segment) = self.segments.last_mut()
+        {
+            segment.1 = Some(now_s);
         }
         self.state = State::Stopped;
         Ok(RecordingResult {

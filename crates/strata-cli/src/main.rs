@@ -417,12 +417,11 @@ fn android_native_package(root: &Path, module: &str) -> String {
         .join("packages/modules")
         .join(module)
         .join("spec.ir.json");
-    if let Ok(text) = std::fs::read_to_string(&ir_path) {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
-            if let Some(package) = value.get("native_package").and_then(|value| value.as_str()) {
-                return package.to_string();
-            }
-        }
+    if let Ok(text) = std::fs::read_to_string(&ir_path)
+        && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
+        && let Some(package) = value.get("native_package").and_then(|value| value.as_str())
+    {
+        return package.to_string();
     }
     format!("com.strata.{}", module.replace('-', ""))
 }
@@ -636,10 +635,10 @@ fn scan_views(root: &Path) -> Result<Vec<ViewInfo>, String> {
             let mut vars: Vec<String> = Vec::new();
             for line in text.lines() {
                 let trimmed = line.trim();
-                if let Some(rest) = trimmed.strip_prefix("var ") {
-                    if let Some(name) = rest.split(':').next() {
-                        vars.push(name.trim().to_string());
-                    }
+                if let Some(rest) = trimmed.strip_prefix("var ")
+                    && let Some(name) = rest.split(':').next()
+                {
+                    vars.push(name.trim().to_string());
                 }
             }
             let mut props = Vec::new();

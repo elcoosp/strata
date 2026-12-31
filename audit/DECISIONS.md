@@ -2323,3 +2323,18 @@ Recorded outcomes for RFC-STRATA-002 decision gates. Append-only.
   1.11.1 (sha2 held at 0.11.3).
 - **Gates:** pnpm build, typecheck 77/77, vitest 1659/1659, check:codegen
   75, oxlint/oxfmt, cargo fmt/clippy/test all green.
+
+## [D-107] Latest dependency refresh + TypeScript split
+
+- **Decision:** all workspace dependencies moved to their latest published
+  versions. TypeScript 7.1.2 is used at the root and in `@strata/nitro-host`,
+  while `packages/playground` stays on TypeScript `^6.0.3` because
+  `@lynx-js/rspeedy@0.19.6` (latest) declares a `typescript` peer of
+  `5.1.6 - 6.0.x` and its build hook uses the classic TS API removed in 7.
+  This amends invariant 8's `^6.0.3` pin for the non-playground packages.
+- **Other majors:** `@babel/core` 8.1.9, `@babel/preset-env` 8.1.5,
+  `@babel/runtime` 8.1.8, `eslint` 10.17.0; `turbo` 2.11.19;
+  `serde_json` 1.0.158; Rust workspace `rust-version` raised to 1.101 to
+  match the toolchain and deps; `xcodeproj` constraint relaxed to `< 1.29.1`.
+- **Gates:** pnpm build, typecheck 77/77, vitest 1659/1659, check:codegen 75,
+  oxlint/oxfmt, cargo fmt/clippy/test/build all green.

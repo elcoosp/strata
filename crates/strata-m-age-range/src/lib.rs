@@ -93,12 +93,12 @@ impl AgeRequest {
                     "threshold out of range 0..={MAX_THRESHOLD_AGE}: {threshold}"
                 )));
             }
-            if let Some(previous) = previous {
-                if threshold < previous.saturating_add(2) {
-                    return Err(Error::InvalidRequest(format!(
-                        "thresholds must increase by at least 2 years (got {previous} then {threshold})"
-                    )));
-                }
+            if let Some(previous) = previous
+                && threshold < previous.saturating_add(2)
+            {
+                return Err(Error::InvalidRequest(format!(
+                    "thresholds must increase by at least 2 years (got {previous} then {threshold})"
+                )));
             }
             previous = Some(threshold);
         }
@@ -163,15 +163,15 @@ impl AgeRangeResponse {
     /// threshold falls inside the reported range.
     #[must_use]
     pub fn meets_threshold(&self, threshold: u32) -> Option<bool> {
-        if let Some(lower) = self.lower_bound {
-            if lower >= threshold {
-                return Some(true);
-            }
+        if let Some(lower) = self.lower_bound
+            && lower >= threshold
+        {
+            return Some(true);
         }
-        if let Some(upper) = self.upper_bound {
-            if upper < threshold {
-                return Some(false);
-            }
+        if let Some(upper) = self.upper_bound
+            && upper < threshold
+        {
+            return Some(false);
         }
         None
     }

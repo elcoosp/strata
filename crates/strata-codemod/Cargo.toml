@@ -21,5 +21,5 @@ oxc_ast = "0.165.1"
 oxc_parser = "0.165.1"
 oxc_span = "0.165.1"
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+serde_json = "1.0.158"
 strata-codegen = { path = "../strata-codegen" }

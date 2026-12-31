@@ -68,10 +68,10 @@ pub fn lift_modules(options: LiftOptions<'_>) -> Result<Vec<ModuleReport>, Strin
         names.push(name);
     }
     names.sort();
-    if let Some(only) = options.only {
-        if !names.iter().any(|name| name == only) {
-            return Err(format!("unknown module `{only}`"));
-        }
+    if let Some(only) = options.only
+        && !names.iter().any(|name| name == only)
+    {
+        return Err(format!("unknown module `{only}`"));
     }
 
     let mut reports = Vec::new();
